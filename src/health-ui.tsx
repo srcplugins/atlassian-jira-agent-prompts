@@ -90,6 +90,31 @@ export function HealthProjects({ projectId }: { projectId?: string }) {
     [checking, setChecking] = useState<string[]>([]),
     [completed, setCompleted] = useState(0);
   const mounted = useRef(true);
+  // The tab, search, filter and selection as last set. A key or press can come before the last one's
+  // render reaches the page, whose handlers then still hold the render before it: they read this,
+  // so nothing the list no longer shows is selected, checked or configured.
+  const latest = useRef({
+    kind: undefined as Kind | undefined,
+    query: '',
+    filter: 'All spaces',
+    selected: [] as string[],
+  });
+  const select = (ids: string[]) => {
+    latest.current.selected = ids;
+    setSelected(ids);
+  };
+  const openTab = (next: Kind) => {
+    latest.current.kind = next;
+    setKind(next);
+  };
+  /** Shows other spaces; what was selected among the ones shown before goes. */
+  const narrow = (to: { query?: string; filter?: string }) => {
+    Object.assign(latest.current, to);
+    setQuery(latest.current.query);
+    setFilter(latest.current.filter);
+    select([]);
+    setPage(1);
+  };
   // UI Kit can deliver a second click before the disabled tree reaches the host.
   const latch = useRef(createLatch()).current;
   const working = (v: boolean) => {
@@ -107,7 +132,7 @@ export function HealthProjects({ projectId }: { projectId?: string }) {
       if (!mounted.current) return;
       // The view opens on the kind of the space it was opened from and stays there until the
       // administrator picks the other tab, so a check never moves the view under a selection.
-      setKind(inventory.projects.find((p) => p.id === projectId)?.teamManaged ? 'team' : 'company');
+      openTab(inventory.projects.find((p) => p.id === projectId)?.teamManaged ? 'team' : 'company');
       // A partial inventory can miss the space this page was opened from; keep it reachable.
       setProjects(
         projectId && !inventory.projects.some((p) => p.id === projectId)
@@ -148,8 +173,10 @@ export function HealthProjects({ projectId }: { projectId?: string }) {
   /** Checks these spaces (at most three reads at a time) and merges each result over any earlier
    * one for the same space. `counted` drives the "Checking n of m" progress line. A space whose
    * check shows it is of the other kind than the view shows (a stand-in's kind is not known until
-   * checked) leaves the selection, since one dialog configures one kind; returns those spaces. */
+   * checked) leaves the selection, since one dialog configures one kind; returns those spaces, and the
+   * sentence that says so. The view is the one shown when the check starts. */
   async function checkHealth(ids: string[], { counted }: { counted: boolean }) {
+    const tab = shownNow();
     const read = await readSpaces(
       ids,
       (spaceId) => call<Health>('settings-health', { projectId: spaceId }),
@@ -163,15 +190,15 @@ export function HealthProjects({ projectId }: { projectId?: string }) {
       },
     );
     const moved = read.flatMap((r) =>
-      r.value && !!r.value.project.teamManaged !== (shown === 'team') ? [r.id] : [],
+      r.value && !!r.value.project.teamManaged !== (tab === 'team') ? [r.id] : [],
     );
     if (moved.length && mounted.current)
-      setSelected((previous) => previous.filter((id) => !moved.includes(id)));
-    return { read, moved };
+      select(latest.current.selected.filter((id) => !moved.includes(id)));
+    return { read, moved, leftOut: leftOut(moved.length, tab) };
   }
-  /** Says that `count` checked spaces of the other kind left the selection. */
-  const leftOut = (count: number) =>
-    `${count === 1 ? '1 space is' : `${count} spaces are`} ${kindName[other]} and ${count === 1 ? 'was' : 'were'} taken out of the selection: ${kindName.company} and ${kindName.team} spaces are configured separately.`;
+  /** Says that `count` checked spaces of the other kind than `tab` left the selection. */
+  const leftOut = (count: number, tab: Kind) =>
+    `${count === 1 ? '1 space is' : `${count} spaces are`} ${kindName[tab === 'team' ? 'company' : 'team']} and ${count === 1 ? 'was' : 'were'} taken out of the selection: ${kindName.company} and ${kindName.team} spaces are configured separately.`;
   async function openDetails(id: string) {
     return latch.run(async () => {
       if (busy) return;
@@ -181,8 +208,8 @@ export function HealthProjects({ projectId }: { projectId?: string }) {
       working(true);
       setChecking([id]);
       try {
-        const { moved } = await checkHealth([id], { counted: false });
-        if (moved.length && mounted.current) setChecked(leftOut(moved.length));
+        const { moved, leftOut: left } = await checkHealth([id], { counted: false });
+        if (moved.length && mounted.current) setChecked(left);
       } finally {
         if (mounted.current) {
           setChecking([]);
@@ -193,17 +220,17 @@ export function HealthProjects({ projectId }: { projectId?: string }) {
   }
   async function checkSelected() {
     return latch.run(async () => {
-      if (busy || !chosen.length) return;
-      const ids = [...chosen];
+      const ids = chosenNow();
+      if (busy || !ids.length) return;
       setPressed('check');
       working(true);
       setChecking(ids);
       setCompleted(0);
       try {
-        const { moved } = await checkHealth(ids, { counted: true });
+        const { moved, leftOut: left } = await checkHealth(ids, { counted: true });
         if (mounted.current)
           setChecked(
-            `Last checked ${ids.length} selected ${ids.length === 1 ? 'space' : 'spaces'} at ${new Date().toLocaleTimeString()}${moved.length ? `. ${leftOut(moved.length)}` : ''}`,
+            `Last checked ${ids.length} selected ${ids.length === 1 ? 'space' : 'spaces'} at ${new Date().toLocaleTimeString()}${moved.length ? `. ${left}` : ''}`,
           );
       } finally {
         if (mounted.current) {
@@ -231,30 +258,39 @@ export function HealthProjects({ projectId }: { projectId?: string }) {
   // configured on its own. A stand-in whose kind is not known yet is listed as company-managed.
   const teamCount = rows.filter((p) => p.teamManaged).length;
   const split = teamCount > 0 && teamCount < rows.length;
-  const shown: Kind = split ? (kind ?? 'company') : teamCount ? 'team' : 'company';
+  const shownFor = (tab?: Kind): Kind =>
+    split ? (tab ?? 'company') : teamCount ? 'team' : 'company';
+  const shown = shownFor(kind);
+  const shownNow = () => shownFor(latest.current.kind);
   const other: Kind = shown === 'team' ? 'company' : 'team';
-  const kindRows = rows.filter((p) => !!p.teamManaged === (shown === 'team'));
+  const rowsOf = (tab: Kind) => rows.filter((p) => !!p.teamManaged === (tab === 'team'));
+  const kindRows = rowsOf(shown);
   // Only the shown kind's selected spaces are counted, checked and configured.
-  const chosen = selected.filter((id) => kindRows.some((p) => p.id === id));
-  const matches = (p: { key: string; name: string }) =>
-    `${p.key} ${p.name}`.toLowerCase().includes(query.toLowerCase());
+  const ofKind = (ids: string[], tab: Kind) =>
+    ids.filter((id) => rowsOf(tab).some((p) => p.id === id));
+  const chosen = ofKind(selected, shown);
+  const chosenNow = () => ofKind(latest.current.selected, shownNow());
+  const matches = (p: { key: string; name: string }, text = query) =>
+    `${p.key} ${p.name}`.toLowerCase().includes(text.toLowerCase());
   const elsewhere = query.trim()
     ? rows.filter((p) => !!p.teamManaged !== (shown === 'team') && matches(p)).length
     : 0;
   const showKind = (next: Kind) => {
-    setKind(next);
-    setSelected([]);
-    setFilter('All spaces');
-    setPage(1);
+    openTab(next);
+    narrow({ filter: 'All spaces' });
   };
-  const filtered = kindRows.filter(
-    (p) =>
-      matches(p) &&
-      (filter === 'All spaces' ||
-        (filter === 'Needs attention' &&
-          ['Needs attention', 'Check failed'].includes(projectStatus(p.result))) ||
-        projectStatus(p.result) === filter),
-  );
+  const listedBy = (tab: Kind, text: string, status: string) =>
+    rowsOf(tab).filter(
+      (p) =>
+        matches(p, text) &&
+        (status === 'All spaces' ||
+          (status === 'Needs attention' &&
+            ['Needs attention', 'Check failed'].includes(projectStatus(p.result))) ||
+          projectStatus(p.result) === status),
+    );
+  const filtered = listedBy(shown, query, filter);
+  const listedNow = () =>
+    listedBy(shownNow(), latest.current.query, latest.current.filter).map((p) => p.id);
   if (!busy)
     filtered.sort(
       (a, b) =>
@@ -285,10 +321,10 @@ export function HealthProjects({ projectId }: { projectId?: string }) {
       try {
         // A space whose kind was unknown can turn out to be the other kind; the check takes it
         // out of the selection, and the administrator reviews what is left before configuring.
-        const { moved } = await checkHealth(unchecked, { counted: true });
+        const { moved, leftOut: left } = await checkHealth(unchecked, { counted: true });
         if (!mounted.current) return;
         if (moved.length) {
-          setChecked(`${leftOut(moved.length)} Review the selection, then configure again.`);
+          setChecked(`${left} Review the selection, then configure again.`);
           return;
         }
         setConfigure(ids);
@@ -302,7 +338,10 @@ export function HealthProjects({ projectId }: { projectId?: string }) {
       }
     });
   }
-  const configureSelected = () => openConfigure([...chosen], 'configure');
+  const configureSelected = async () => {
+    const ids = chosenNow();
+    if (ids.length) await openConfigure(ids, 'configure');
+  };
   async function checkAffected(id: string) {
     return latch.run(async () => {
       if (busy) return;
@@ -343,7 +382,7 @@ export function HealthProjects({ projectId }: { projectId?: string }) {
     setResults([]);
     setChecked('Configuration changed. Select spaces or open details to check again.');
     setDetail(undefined);
-    setSelected([]);
+    select([]);
     working(true);
     await refreshProgress();
     if (mounted.current) working(false);
@@ -437,11 +476,7 @@ export function HealthProjects({ projectId }: { projectId?: string }) {
               key={label}
               isSelected={filter === label}
               isDisabled={disabled}
-              onClick={() => {
-                setFilter(label);
-                setSelected([]);
-                setPage(1);
-              }}
+              onClick={() => narrow({ filter: label })}
             >
               {label} (
               {label === 'All spaces'
@@ -463,11 +498,7 @@ export function HealthProjects({ projectId }: { projectId?: string }) {
         id="project-search"
         placeholder="Find a space by name or key"
         isDisabled={disabled}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setSelected([]);
-          setPage(1);
-        }}
+        onChange={(e) => narrow({ query: e.target.value })}
       />
       {split && elsewhere > 0 && (
         <Inline space="space.050" alignBlock="center" shouldWrap>
@@ -521,7 +552,7 @@ export function HealthProjects({ projectId }: { projectId?: string }) {
         >
           Configure selected
         </LoadingButton>
-        <Button isDisabled={disabled || !chosen.length} onClick={() => setSelected([])}>
+        <Button isDisabled={disabled || !chosen.length} onClick={() => select([])}>
           Clear selection
         </Button>
       </Inline>
@@ -546,7 +577,7 @@ export function HealthProjects({ projectId }: { projectId?: string }) {
                       filtered.some((p) => selected.includes(p.id)) &&
                       !filtered.every((p) => selected.includes(p.id))
                     }
-                    onChange={(e) => setSelected(e.target.checked ? filtered.map((p) => p.id) : [])}
+                    onChange={(e) => select(e.target.checked ? listedNow() : [])}
                   />
                   <Box xcss={hiddenLabel}>
                     <Label labelFor="select-all">Select all matching spaces</Label>
@@ -571,13 +602,11 @@ export function HealthProjects({ projectId }: { projectId?: string }) {
                     id={`select-${p.id}`}
                     isDisabled={disabled}
                     isChecked={selected.includes(p.id)}
-                    onChange={(e) =>
-                      setSelected(
-                        e.target.checked
-                          ? [...selected, p.id]
-                          : selected.filter((id) => id !== p.id),
-                      )
-                    }
+                    onChange={(e) => {
+                      const others = latest.current.selected.filter((id) => id !== p.id);
+                      const add = e.target.checked && listedNow().includes(p.id);
+                      select(add ? [...others, p.id] : others);
+                    }}
                   />
                   {selectionLabel(`select-${p.id}`, `Select ${p.key}`)}
                 </Inline>
