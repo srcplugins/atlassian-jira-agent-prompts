@@ -457,10 +457,11 @@ export function HealthProjects({ projectId }: { projectId?: string }) {
         )}
       </Inline>
       <Label labelFor="project-search">Find a space</Label>
+      {/* No `value`: UI Kit puts a field with one back to its last rendered text after each key, until
+          the next render crosses the bridge, so a key pressed meanwhile would lose letters. */}
       <Textfield
         id="project-search"
         placeholder="Find a space by name or key"
-        value={query}
         isDisabled={disabled}
         onChange={(e) => {
           setQuery(e.target.value);

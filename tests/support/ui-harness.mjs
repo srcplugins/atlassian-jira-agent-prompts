@@ -179,3 +179,54 @@ export function view(hooks, component) {
     },
   };
 }
+
+/**
+ * A UI Kit text field as Jira's page shows it, as measured there: a field given a `value` is put
+ * back to the last one the page received after each key, until the render that key caused arrives.
+ * Here that render always arrives one key late, as on a slow machine, and a key runs the handler
+ * the page holds. A field without a `value` keeps what was typed, unless the app replaces it with
+ * a new field (another key, or one shown again), which starts with its `defaultValue`. A real
+ * browser proves the same in the hosted journey AP-21.
+ */
+export function hostField(v, id) {
+  // A field the app doesn't show has no text: null.
+  const rendered = () => v.nodes('Textfield').find((node) => node.props.id === id)?.props ?? null;
+  const initial = (props) => props && (props.value ?? props.defaultValue ?? '');
+  const onItsWay = [];
+  let received = rendered();
+  let shown = initial(received);
+  const arrive = (count) => {
+    for (const next of onItsWay.splice(0, count)) {
+      if (!next || !received || next.key !== received.key) shown = initial(next);
+      received = next;
+      if (received && 'value' in received) shown = received.value;
+    }
+  };
+  /** Every render has arrived. */
+  const settle = () => {
+    onItsWay.push(rendered());
+    arrive(onItsWay.length);
+  };
+  function edit(text) {
+    assert.ok(received && !received.isDisabled, `The page shows no enabled ${id}`);
+    shown = text;
+    received.onChange({ target: { value: shown } });
+    if ('value' in received) shown = received.value;
+    const before = onItsWay.length;
+    v.render();
+    onItsWay.push(rendered());
+    arrive(before);
+  }
+  return {
+    shown() {
+      settle();
+      return shown;
+    },
+    /** Types `text` faster than the app renders. */
+    type(text) {
+      for (const key of text) edit(shown + key);
+    },
+    /** Selects everything and deletes it. */
+    clear: () => edit(''),
+  };
+}

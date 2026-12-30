@@ -2,6 +2,7 @@
 import { activeTarget } from '@srcplugins/atlassian-forge-test-framework/core';
 import { observeAction } from '@srcplugins/atlassian-forge-test-framework/jira';
 import { expect } from './expect.mjs';
+import { literal } from './pattern.mjs';
 
 /**
  * Jira's own configuration of a space, read independently of the app: its work types and each
@@ -71,7 +72,7 @@ export async function configureOwnType(page, t, { key, type, name }) {
     page.getByRole('heading', { name: /^Configure 1 team-managed space$/ }),
   ).toBeVisible();
   const choice = page.getByRole('combobox', {
-    name: new RegExp(`^Prompt work type for ${key} — `),
+    name: new RegExp(`^Prompt work type for ${literal(key)} — `),
   });
   await expect(choice).toBeEnabled({ timeout: 60000 });
   await choice.click();

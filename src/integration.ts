@@ -41,7 +41,8 @@ import {
 } from './service';
 import { DescriptionError } from './description';
 import { storageEntity } from './names';
-import { licensed, requireLicense, type AppLicense } from './license';
+import { requireLicense, type AppLicense } from './license';
+import { licensed } from './shared/license.mjs';
 interface Sdk {
   Resolver: typeof import('@forge/resolver').default;
   api: typeof import('@forge/api').default;

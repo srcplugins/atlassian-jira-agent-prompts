@@ -28,8 +28,20 @@ const deploy = prerequisite('Deploy to development', [
   'development',
   '--non-interactive',
 ]);
+// The fixture spaces' setup, created once on a site and verified on every run: the
+// company-managed space configured in the app with its two-status Prompt workflow, and the
+// team-managed space.
+const prepared = (name, script, env) =>
+  step(name, ['node', `tests/hosted/${script}`], env, { prerequisite: true });
 const journeys = [
   prerequisite('Install or upgrade on the primary site', forgeTest('install')),
+  prepared('Prepared fixture space configuration', 'prepare-native.mjs', { NATIVE_PREPARE: '1' }),
+  prepared('Prepared fixture space Prompt workflow', 'prepare-prompt-workflow.mjs', {
+    NATIVE_PROMPT_WORKFLOW_PREPARE: '1',
+  }),
+  prepared('Prepared team-managed fixture space', 'prepare-team-managed.mjs', {
+    NATIVE_TEAM_MANAGED_PREPARE: '1',
+  }),
   fixtures('Feature suite with real non-admin sessions', forgeTest('lane', 'features'), {
     NATIVE_IDENTITY_TESTS: '1',
   }),

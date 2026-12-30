@@ -2,60 +2,11 @@ import './support/typescript-loader.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { forgeContract } from './support/forge-contract.mjs';
+import { licenseStates as states } from './support/license-states.mjs';
 const { registerResolvers, registerRovo } = await import('../src/integration.ts');
 
 const refusal =
   'Agent Prompts for Jira has no active subscription on this site. A site administrator can subscribe in Atlassian Administration.';
-// License states as the Forge runtime reports them (`forge install --license <state>` in
-// development), and whether each one may use the app.
-const states = [
-  ['production, active', { environmentType: 'PRODUCTION', license: { active: true } }, true],
-  [
-    'production, trial',
-    {
-      environmentType: 'PRODUCTION',
-      license: { active: true, isEvaluation: true, trialEndDate: '2026-11-23T00:00:00Z' },
-    },
-    true,
-  ],
-  ['production, inactive', { environmentType: 'PRODUCTION', license: { active: false } }, false],
-  ['production, no license', { environmentType: 'PRODUCTION' }, false],
-  ['production, null license', { environmentType: 'PRODUCTION', license: null }, false],
-  ['production, empty license', { environmentType: 'PRODUCTION', license: {} }, false],
-  [
-    'production, deprecated isActive',
-    { environmentType: 'PRODUCTION', license: { isActive: true } },
-    true,
-  ],
-  [
-    'production, active wins over isActive',
-    { environmentType: 'PRODUCTION', license: { active: false, isActive: true } },
-    false,
-  ],
-  [
-    'production, string active',
-    { environmentType: 'PRODUCTION', license: { active: 'true' } },
-    false,
-  ],
-  ['unknown environment, no license', {}, false],
-  ['development, no license', { environmentType: 'DEVELOPMENT' }, true],
-  ['staging, no license', { environmentType: 'STAGING' }, true],
-  [
-    'development, --license active',
-    { environmentType: 'DEVELOPMENT', license: { active: true } },
-    true,
-  ],
-  [
-    'development, --license trial',
-    { environmentType: 'DEVELOPMENT', license: { active: true, isEvaluation: true } },
-    true,
-  ],
-  [
-    'development, --license inactive',
-    { environmentType: 'DEVELOPMENT', license: { active: false } },
-    false,
-  ],
-];
 
 const context = {
   accountId: 'actor',

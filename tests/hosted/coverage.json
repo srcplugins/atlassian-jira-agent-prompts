@@ -107,6 +107,15 @@
       "lowerLevelTests": ["tests/health-ui.test.mjs", "tests/configuration-dialog.test.mjs"]
     },
     {
+      "id": "AP-21",
+      "behavior": "On a slow page, Find a space and New type name keep every key typed fast, and the review names exactly the type name typed, also when Next is pressed right after the last key",
+      "suite": "tests/hosted/agent-prompts.features.spec.mjs",
+      "fixture": "Owned Agent Prompts fixture space; read-only global configure page and a configuration that is reviewed and cancelled",
+      "assertion": "The space's name and a type name, each typed once with a 40 ms key delay and the page's CPU slowed 30 times, leave the whole text and the focus in their field; the rows are the inventory's matches; Back shows the name again; a second name with Next pressed at once is the only one sent for review and the one the review shows as new; the search text outlives the dialog; no configuration is started and Jira has neither work type",
+      "cleanup": "journal-verified",
+      "lowerLevelTests": ["tests/health-ui.test.mjs", "tests/configuration-dialog.test.mjs"]
+    },
+    {
       "id": "AP-06",
       "behavior": "Failed plain-text source save and read-only recovery preserve an unsaved selection",
       "suite": "tests/hosted/agent-prompts.features.spec.mjs",
@@ -220,7 +229,7 @@
       "optIn": "NATIVE_SETUP_TESTS",
       "command": "NATIVE_SETUP_TESTS=1 JIRA_SITE=<primary site> node tests/hosted/verify-setup.mjs run (every variant runs in the full and release suites of forge-test.mjs)",
       "fixture": "Two uniquely marked empty company-managed spaces with dedicated schemes; optional NATIVE_SETUP_SHARED=1 creates three owned spaces sharing one scheme, selects two and leaves one unconfigured; NATIVE_SETUP_BULK=1 places the field by hand on one of the second space's screens and removes Description (and Summary when Jira allows it) from the first space's prompt create screen; NATIVE_SETUP_SCREENS=1 makes three owned spaces use the first space's screens, configures two and leaves one unconfigured; NATIVE_SETUP_STEPS=1 creates ten marked work types in the first space, each with its own edit and view screens, points the second space's default screen scheme at the first type's screens and adds one unused screen scheme",
-      "assertion": "Exact selected space snapshot; one global type and one addition per scheme; shared mode requires affected-space acknowledgment, two app setups and no setup for the unselected third space; repeated existing-type configuration; rename/shared repair/replacement; independent scheme deltas and zero work items; browser-response-loss recovery; bulk mode reads through REST that the field lands on the chosen work type's edit and view screens, the hand-placed field is listed as kept and never removed, the create screen regains Description, clearing the type from the space's work types or removing setup removes only the app's field, and no shared screen approval is asked for; shared screens mode requires the shared screen approval with the unconfigured third space listed, adds the field once, keeps it when one space clears the type while another still uses it, and removes it with approval when the last space removes setup; steps mode configures and then removes 20 screen changes over several steps of one run, each step reading \"N of 20 screen changes made\" with progress, keeps setup until the last removal step, lists the second space as affected and records how Jira expands shared and unused screen schemes",
+      "assertion": "Exact selected space snapshot; one global type, created with the name typed fast on a slowed page, and one addition per scheme; shared mode requires affected-space acknowledgment, two app setups and no setup for the unselected third space; repeated existing-type configuration; rename/shared repair/replacement; independent scheme deltas and zero work items; browser-response-loss recovery; bulk mode reads through REST that the field lands on the chosen work type's edit and view screens, the hand-placed field is listed as kept and never removed, the create screen regains Description, clearing the type from the space's work types or removing setup removes only the app's field, and no shared screen approval is asked for; shared screens mode requires the shared screen approval with the unconfigured third space listed, adds the field once, keeps it when one space clears the type while another still uses it, and removes it with approval when the last space removes setup; steps mode configures and then removes 20 screen changes over several steps of one run, each step reading \"N of 20 screen changes made\" with progress, keeps setup until the last removal step, lists the second space as affected and records how Jira expands shared and unused screen schemes",
       "cleanup": "Exact type/space/scheme ownership and mappings checked before deletion; the field is removed from journaled fixture screens and removed create screen fields are put back if still missing; steps mode restores the second space's default mapping, removes its type mappings and deletes its own marked screen schemes, screens and empty work types after checking name, marker and use; durable recovery journal; independent absence",
       "version": "Unattended in every hosted suite run",
       "lowerLevelTests": [
@@ -349,6 +358,19 @@
       "lowerLevelTests": ["tests/license.test.mjs", "tests/health-ui.test.mjs"]
     },
     {
+      "id": "AP-NATIVE-FIXTURE",
+      "method": "fixture-runner",
+      "unattended": false,
+      "script": "tests/hosted/prepare-native.mjs",
+      "optIn": "NATIVE_PREPARE",
+      "command": "NATIVE_PREPARE=1 JIRA_SITE=<primary site> node tests/hosted/prepare-native.mjs",
+      "fixture": "Configures once, or verifies, the company-managed fixture space in the app: the Prompt work type (existing or new) with the field on Task's screens",
+      "assertion": "Nothing runs when the space's health reports a prompt type; the review must list no shared scheme or screen change before Apply, which is pressed once after the intent is journaled; the space then reports the prompt type",
+      "cleanup": "Persistent prepared configuration, never removed; an unresolved journal stops a rerun until inspected",
+      "version": "Every suite runs it after install: it configures the space on a new site and only verifies it after",
+      "lowerLevelTests": ["tests/hosted-coverage.test.mjs"]
+    },
+    {
       "id": "AP-WORKFLOW-FIXTURE",
       "method": "fixture-runner",
       "unattended": false,
@@ -358,7 +380,7 @@
       "fixture": "The persistent marked company-managed fixture space's Prompt workflow, which AP-13 and the other prompt journeys use; journaled before its one write",
       "assertion": "The space's marker and style, a workflow scheme mapping only the Prompt work type, and the scheme and workflow used by this space alone are checked before any write; Jira's validation passes first; afterwards the workflow has exactly Prompt available (To Do) and Prompt retired (Done) with Create, Retire and Make available and no transition screen, other work types' statuses are unchanged, and neither status is in a column of the space's boards",
       "cleanup": "Persistent prepared workflow, never reverted; an unresolved update journal stops a rerun until inspected",
-      "version": "Run when the space's Prompt workflow is missing the retired status; not part of any suite",
+      "version": "Every suite runs it after install: it creates the workflow on a new site and only verifies it after",
       "lowerLevelTests": ["tests/hosted-coverage.test.mjs"]
     },
     {
@@ -371,7 +393,7 @@
       "fixture": "Creates once, or verifies, the persistent marked team-managed space on the primary site that AP-12 and the team-managed Rovo run use; journaled before creation",
       "assertion": "The space's marker, key, team-managed style and software type are checked before any step; each space administrator step (the Agent Prompts field added and placed on the Task layout only, the Prompt work type, its workflow with exactly Prompt available and Prompt retired, the latter its Done-category status, both hidden on the board) is checked in Jira first and runs only when missing",
       "cleanup": "Persistent prepared space, never deleted; an unresolved creation journal stops a rerun until inspected",
-      "version": "Run when the space is missing or its manual setup changed; not part of any suite",
+      "version": "Every suite runs it after install: it creates the space on a new site and only verifies it after",
       "lowerLevelTests": ["tests/hosted-coverage.test.mjs"]
     },
     {

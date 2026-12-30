@@ -9,7 +9,7 @@ const { JiraHttpError } = await import('../src/shared/jira.mjs');
 // stamped; the section edited inside, retitled, moved, nested, duplicated, deleted or stripped of
 // its id; other work items' sections and blocks of the user's own with the same title pasted in;
 // the whole description rewritten; prompts deleted in Jira. After each round the user saves or
-// syncs through the real service. Owner rule (2026-10-22, agent-prompts#bsqx): every save
+// syncs through the real service. Owner rule (2026-10-22): every save
 // succeeds. It removes every Agent Prompts block, wherever it is and whatever it holds, writes one
 // section with the linked prompts that still exist, and keeps everything else exactly as it was.
 // Expected results come from this file's own model of the description, not from the service.

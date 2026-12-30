@@ -4,6 +4,7 @@
 // forms open and close unsaved, and the context's `get` only reads.
 import { expect } from './support/expect.mjs';
 import { agentPromptsField, fieldReadView } from './support/field.mjs';
+import { literal } from './support/pattern.mjs';
 
 export const app = 'agent-prompts';
 
@@ -86,7 +87,9 @@ export const checks = [
       const dialog = page.getByRole('dialog', { name: /^Create/ });
       await page.getByRole('banner').getByRole('button', { name: 'Create', exact: true }).click();
       await expect(
-        dialog.getByRole('button', { name: new RegExp(`^Space: .*\\(${issue.spaceKey}\\)$`) }),
+        dialog.getByRole('button', {
+          name: new RegExp(`^Space: .*\\(${literal(issue.spaceKey)}\\)$`),
+        }),
       ).toBeVisible({ timeout: 30000 });
       const opened = Date.now();
       const left = () => Math.max(0, 15000 - (Date.now() - opened));

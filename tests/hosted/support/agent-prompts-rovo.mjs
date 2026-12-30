@@ -16,6 +16,8 @@ export async function runRovoJourney({
   capture,
   verifyCleanup = async (baseline) =>
     assert.deepEqual(await inventory(), baseline, 'Fixture cleanup changed Jira'),
+  // How long the space-wide search may take to list the new fixtures.
+  indexed = { timeout: 60000, interval: 2000 },
 }) {
   let baseline;
   let passed = false;
@@ -62,7 +64,15 @@ export async function runRovoJourney({
       key: checkKey,
       instructions: check.expected.description.content[0].content[0].text,
     };
-    const withFixture = await inventory();
+    // The key lookups above can find the fixtures before the space-wide search lists them, so
+    // wait for that listing; only the fixtures' presence is waited for, never unrelated drift.
+    const listed = (issues) =>
+      [source.id, check.id].every((id) => issues.some((issue) => issue.id === id));
+    let withFixture = await inventory();
+    for (const end = Date.now() + indexed.timeout; !listed(withFixture) && Date.now() < end;) {
+      await new Promise((resolve) => setTimeout(resolve, indexed.interval));
+      withFixture = await inventory();
+    }
     for (const id of [source.id, check.id])
       assert.equal(withFixture.filter((issue) => issue.id === id).length, 1);
     assert.deepEqual(

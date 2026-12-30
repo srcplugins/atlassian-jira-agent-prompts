@@ -2,6 +2,11 @@
 
 User-facing changes in each released version of Agent Prompts for Jira.
 
+## 1.0.7 (unreleased)
+
+- **Fast typing in Space configuration.** **Find a space** and **New type name** no longer lose letters typed faster than the page updates, and the work type is created with exactly the name in the field.
+- **Subscription check.** No visible change: the check that decides whether a site's subscription is active is now shared with the other srcplugins apps, and decides exactly as before.
+
 ## 1.0.6
 
 - **Built-in work types aren't prompt types.** Every work item of a space's prompt type is a prompt, so Jira's built-in work types, such as Story, Task or Bug, are no longer offered or accepted as the prompt type. A space already set up with one shows **Needs attention** in Space configuration, and the field and the Rovo assistant say a Jira administrator needs to choose a dedicated prompt type; **Reconfigure space** fixes it, and removing setup still works.

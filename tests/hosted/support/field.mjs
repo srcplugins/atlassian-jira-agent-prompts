@@ -16,10 +16,19 @@ export async function agentPromptsField(get, t = installation('agent-prompts')) 
 
 /**
  * The field's read view on a work item, inside Jira's own container for that field ID, so another
- * installation's field of the same name on the same work item never matches.
+ * installation's field of the same name on the same work item never matches. Jira's newer work item
+ * view shows an empty field as its label alone, so there the field's whole row, which opens the
+ * editor and shows the value once there is one, stands in for it.
  */
 export function fieldReadView(page, fieldId) {
   return page
-    .getByTestId(`issue.views.field.select.common.select-inline-edit.${fieldId}`)
-    .locator('[data-component-selector="jira-issue-view-select-inline-edit-read-view-container"]');
+    .getByTestId(`work-item-field.${fieldId}.admin-pinned-field`)
+    .or(
+      page
+        .getByTestId(`issue.views.field.select.common.select-inline-edit.${fieldId}`)
+        .locator(
+          '[data-component-selector="jira-issue-view-select-inline-edit-read-view-container"]',
+        ),
+    )
+    .first();
 }
