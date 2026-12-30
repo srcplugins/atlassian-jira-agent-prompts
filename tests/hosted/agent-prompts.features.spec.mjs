@@ -350,7 +350,12 @@ test('AP-21 a space search and a new type’s name typed fast on a slow page are
   const inventory = await globalConfiguration(page, t);
   const search = page.getByRole('textbox', { name: 'Find a space', exact: true });
   await expect(search).toBeEnabled({ timeout: 60000 });
-  await typeFast(page, search, owned.project.name);
+  // Select all pressed with no pause after the last key selects what the search lists, no more.
+  const all = page.getByRole('checkbox', { name: 'Select all matching spaces', exact: true });
+  // Pressed in the page itself: Playwright's own click waits until the page has settled.
+  await typeFast(page, search, owned.project.name, () =>
+    all.evaluate((/** @type {HTMLElement} */ box) => box.click()),
+  );
   // The rows are the company-managed spaces the inventory names so, ten to a page.
   const wanted = owned.project.name.toLowerCase();
   const matches = inventory.projects.filter(
@@ -358,6 +363,9 @@ test('AP-21 a space search and a new type’s name typed fast on a slow page are
   );
   const rows = page.getByRole('checkbox', { name: /^Select (?!all )/ });
   await expect(rows).toHaveCount(Math.min(matches.length, 10));
+  await expect(page.getByText(`${matches.length} selected`, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear selection', exact: true }).click();
+  await expect(all).not.toBeChecked();
   await page.getByRole('checkbox', { name: `Select ${owned.project.key}`, exact: true }).click();
   await page.getByRole('button', { name: 'Configure selected', exact: true }).click();
   await page.getByRole('combobox', { name: 'Prompt work type', exact: true }).click();

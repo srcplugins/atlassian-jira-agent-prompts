@@ -5,6 +5,7 @@ User-facing changes in each released version of Agent Prompts for Jira.
 ## 1.0.7 (unreleased)
 
 - **Fast typing in Space configuration.** **Find a space** and **New type name** no longer lose letters typed faster than the page updates, and the work type is created with exactly the name in the field.
+- **Selecting spaces.** In Space configuration, a selection made in the moment after a search, filter or tab change holds only the spaces then listed, so no hidden space is checked or configured.
 - **Subscription check.** No visible change: the check that decides whether a site's subscription is active is now shared with the other srcplugins apps, and decides exactly as before.
 
 ## 1.0.6

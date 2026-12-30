@@ -108,10 +108,10 @@
     },
     {
       "id": "AP-21",
-      "behavior": "On a slow page, Find a space and New type name keep every key typed fast, and the review names exactly the type name typed, also when Next is pressed right after the last key",
+      "behavior": "On a slow page, Find a space and New type name keep every key typed fast; Select all pressed right after the search's last key selects only the spaces it lists; and the review names exactly the type name typed, also when Next is pressed right after the last key",
       "suite": "tests/hosted/agent-prompts.features.spec.mjs",
       "fixture": "Owned Agent Prompts fixture space; read-only global configure page and a configuration that is reviewed and cancelled",
-      "assertion": "The space's name and a type name, each typed once with a 40 ms key delay and the page's CPU slowed 30 times, leave the whole text and the focus in their field; the rows are the inventory's matches; Back shows the name again; a second name with Next pressed at once is the only one sent for review and the one the review shows as new; the search text outlives the dialog; no configuration is started and Jira has neither work type",
+      "assertion": "The space's name and a type name, each typed once with a 40 ms key delay and the page's CPU slowed 30 times, leave the whole text and the focus in their field; the rows are the inventory's matches, and as many are selected; Back shows the name again; a second name with Next pressed at once is the only one sent for review and the one the review shows as new; the search text outlives the dialog; no configuration is started and Jira has neither work type",
       "cleanup": "journal-verified",
       "lowerLevelTests": ["tests/health-ui.test.mjs", "tests/configuration-dialog.test.mjs"]
     },

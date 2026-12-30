@@ -157,6 +157,122 @@ test('select all uses all filtered rows across pages, clears on search and sends
   await f.click('Configure selected');
   assert.equal(f.nodes('ConfigurationDialog')[0].props.projects.length, 12);
 });
+test('a selection made before the last search key or filter is rendered holds only spaces the list shows', async () => {
+  const box = (f, label) => {
+    const id = f.nodes('Label').find((l) => l.props.children[0] === label).props.labelFor;
+    return f.nodes('Checkbox').find((c) => c.props.id === id).props.onChange;
+  };
+  const chosen = async (f) => {
+    await f.click('Configure selected');
+    return f.nodes('ConfigurationDialog')[0]?.props.projects.map((p) => p.key);
+  };
+  const on = { target: { checked: true } };
+
+  const all = await searched('Select all matching spaces');
+  assert.match(all.text(), /12 selected/);
+  assert.deepEqual(await chosen(all), [
+    'PR1',
+    ...Array.from({ length: 10 }, (_, i) => `PR${i + 10}`),
+    'PR100',
+  ]);
+  const hidden = await searched('Select PR2');
+  assert.match(hidden.text(), /0 selected/);
+  const listed = await searched('Select PR12');
+  assert.deepEqual(await chosen(listed), ['PR12']);
+
+  // A filter is the same: only PR1 is healthy once PR1 to PR4 are checked.
+  const f = fixture();
+  await f.mount();
+  for (const id of ['1', '2', '3', '4']) f.check(`Select PR${id}`, true);
+  await f.click('Check selected');
+  const late = box(f, 'Select all matching spaces');
+  f.button('Healthy (1)').props.onClick();
+  late(on);
+  f.render();
+  assert.match(f.text(), /1 selected/);
+
+  /** Selects through the box shown before the search PR1 reached the page. */
+  async function searched(label) {
+    const v = fixture();
+    await v.mount();
+    const early = box(v, label);
+    v.nodes('Textfield')[0].props.onChange({ target: { value: 'PR1' } });
+    early(on);
+    v.render();
+    return v;
+  }
+});
+test('two row boxes checked before the first is rendered are both selected', async () => {
+  const f = fixture();
+  await f.mount();
+  const boxes = ['1', '2'].map(
+    (id) => f.nodes('Checkbox').find((c) => c.props.id === `select-${id}`).props.onChange,
+  );
+  for (const press of boxes) press({ target: { checked: true } });
+  f.render();
+  assert.match(f.text(), /2 selected/);
+});
+test('Check and Configure selected use the selection as it is, not as last rendered', async () => {
+  const f = fixture();
+  await f.mount();
+  f.check('Select PR1', true);
+  const early = ['Check selected', 'Configure selected'].map((b) => f.button(b).props.onClick);
+  // Emptied by a search whose render hasn't reached the page: neither button has anything to do.
+  f.nodes('Textfield')[0].props.onChange({ target: { value: 'PR9' } });
+  for (const press of early) press();
+  await f.settle();
+  assert.equal(f.calls.filter((c) => c.name === 'settings-health').length, 0);
+  assert.equal(f.nodes('ConfigurationDialog').length, 0);
+  // A box checked just before the press is included.
+  f.check('Select PR9', true);
+  const press = f.button('Check selected').props.onClick;
+  const box = f.nodes('Checkbox').find((c) => c.props.id === 'select-91');
+  box.props.onChange({ target: { checked: true } });
+  press();
+  await f.settle();
+  assert.deepEqual(
+    f.calls.filter((c) => c.name === 'settings-health').map((c) => c.p.projectId),
+    ['9', '91'],
+  );
+});
+test('a selection made just after the other tab is pressed holds that tab’s spaces', async () => {
+  const f = fixture(false, null, [], undefined, undefined, ['10', '11']);
+  await f.mount();
+  const all = f.nodes('Checkbox').find((c) => c.props.id === 'select-all').props.onChange;
+  const configure = f.button('Configure selected').props.onClick;
+  const health = f.button('Check selected').props.onClick;
+  f.nodes('Tabs')[0].props.onChange(1);
+  all({ target: { checked: true } });
+  health();
+  await f.settle();
+  assert.match(f.text(), /2 selected/);
+  assert.deepEqual(
+    f.calls.filter((c) => c.name === 'settings-health').map((c) => c.p.projectId),
+    ['10', '11'],
+  );
+  configure();
+  await f.settle();
+  assert.deepEqual(
+    f.nodes('ConfigurationDialog')[0]?.props.projects.map((p) => p.id),
+    ['10', '11'],
+  );
+});
+test('the other tab pressed just after Check selected reports no space as taken out', async () => {
+  const f = fixture(false, null, [], undefined, undefined, ['10', '11']);
+  await f.mount();
+  f.nodes('Tabs')[0].props.onChange(1);
+  await f.settle();
+  f.nodes('Checkbox')
+    .find((c) => c.props.id === 'select-all')
+    .props.onChange({ target: { checked: true } });
+  await f.settle();
+  const other = f.nodes('Tabs')[0].props.onChange;
+  f.button('Check selected').props.onClick();
+  other(0);
+  await f.settle();
+  assert.match(f.text(), /Last checked 2 selected spaces at/);
+  assert.doesNotMatch(f.text(), /taken out of the selection/);
+});
 test('a space search typed faster than the page renders is shown whole, and lists its matches', async () => {
   const f = fixture(false, null, [], undefined, undefined, ['10', '11']);
   await f.mount();
