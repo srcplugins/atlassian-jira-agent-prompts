@@ -28,6 +28,7 @@ import {
 import { spaceSettings } from './support/space-settings.mjs';
 import { agentPromptsFixture, setupRunSpace } from './support/fixture.mjs';
 import { setupCleanup } from './support/setup-cleanup.mjs';
+import { modals } from './support/dialog.mjs';
 import { agentPromptsField } from './support/field.mjs';
 import {
   chooseScreenTypes,
@@ -35,6 +36,7 @@ import {
   reviewConfiguration,
   reviewStep,
 } from './support/configuration-dialog.mjs';
+import { typeFast } from './support/type-fast.mjs';
 
 const [mode, recoveryId] = process.argv.slice(2);
 const fault = process.env.NATIVE_SETUP_FAULT;
@@ -450,7 +452,7 @@ try {
     }
     const next = () => nextStep(page);
     const review = () => reviewStep(page);
-    const modal = page.getByRole('dialog');
+    const modal = modals(page);
     // Each review line is a lozenge followed by its text, so a line is matched by its text alone.
     const line = (text) => modal.getByText(text, { exact: true });
     const apply = () => page.getByRole('button', { name: 'Apply changes', exact: true }).click();
@@ -1242,9 +1244,15 @@ try {
       assert.ok(!(await api('/issuetype')).some((x) => x.name === j.typeName));
       await page.getByRole('combobox', { name: 'Prompt work type', exact: true }).click();
       await page.getByRole('option', { name: 'Create a new type', exact: true }).click();
-      await page.getByRole('textbox', { name: 'New type name', exact: true }).fill(j.typeName);
+      // Typed fast on a slow page, so the type created below proves that the name shown is used.
+      await typeFast(
+        page,
+        page.getByRole('textbox', { name: 'New type name', exact: true }),
+        j.typeName,
+      );
       await next();
       await review();
+      await expect(page.getByText(`${j.typeName} (new)`, { exact: true })).toBeVisible();
       if (j.shared) {
         const impact = page.getByRole('table', { name: 'Shared scheme impact', exact: true });
         await expect(impact.getByRole('row')).toHaveCount(4);

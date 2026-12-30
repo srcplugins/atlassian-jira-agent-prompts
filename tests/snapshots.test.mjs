@@ -49,7 +49,7 @@ test('save, ordered Sync and removal preserve unrelated rich ADF and input objec
   assert.deepEqual(sync(null), doc(own(p)));
   assert.deepEqual(sync(doc(), []), doc());
 });
-// Owner decisions 2026-10-22 (agent-prompts#bsqx): whatever anyone did to the section, or however
+// Owner decisions 2026-10-22: whatever anyone did to the section, or however
 // many Agent Prompts blocks the description holds, Save and Sync remove them all and write one
 // section from the linked prompts. Everything else stays exactly as it is.
 test('every Agent Prompts block is removed and one current section is written', () => {

@@ -22,6 +22,7 @@ import {
 } from '@srcplugins/atlassian-forge-test-framework/core';
 import { agentPromptsFixture } from './support/fixture.mjs';
 import { agentPromptsField, fieldReadView } from './support/field.mjs';
+import { modals } from './support/dialog.mjs';
 import {
   identityFixture,
   tokenRequest,
@@ -31,6 +32,7 @@ import {
   observeAction,
 } from '@srcplugins/atlassian-forge-test-framework/jira';
 import { openField } from './support/snapshots.mjs';
+import { literal } from './support/pattern.mjs';
 import { spaceSettings } from './support/space-settings.mjs';
 import { chooseScreenTypes, nextStep, reviewStep } from './support/configuration-dialog.mjs';
 import { spaceLeftovers } from './support/space-leftovers.mjs';
@@ -493,9 +495,7 @@ try {
     // The app places the field on the target type's screens; the review then lists that change.
     await chooseScreenTypes(page, j.key, targetType.name);
     await reviewStep(page);
-    await expect(page.getByRole('dialog').getByText(/^Agent Prompts to /)).toHaveCount(
-      j.screens.length,
-    );
+    await expect(modals(page).getByText(/^Agent Prompts to /)).toHaveCount(j.screens.length);
     await page.getByRole('button', { name: 'Apply changes', exact: true }).click();
     await expect(
       page.getByRole('heading', { name: 'Configuration complete', exact: true }),
@@ -629,7 +629,7 @@ try {
     // names it only by the forged ID, and copies and links nothing of it.
     await open(member);
     await editor(member)
-      .getByRole('button', { name: new RegExp(`remove.*${visible.summary}`, 'i') })
+      .getByRole('button', { name: new RegExp(`remove.*${literal(visible.summary)}`, 'i') })
       .click();
     let forged = 0;
     const pattern = '**/gateway/api/graphql/**';
@@ -723,7 +723,7 @@ try {
     // The picker opened while Edit was allowed; revoke only this run's grant, then Save once.
     await open(member);
     await editor(member)
-      .getByRole('button', { name: new RegExp(`remove.*${visible.summary}`, 'i') })
+      .getByRole('button', { name: new RegExp(`remove.*${literal(visible.summary)}`, 'i') })
       .click();
     j.revokeIntent = true;
     persist();

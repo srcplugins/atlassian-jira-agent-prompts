@@ -134,6 +134,12 @@ export function ConfigurationDialog({
   const [mode, setMode] = useState('existing');
   const [type, setType] = useState('');
   const [name, setName] = useState('');
+  // New each time "Create a new type" is chosen: its name field starts again with `name`.
+  const [nameField, setNameField] = useState(0);
+  // What that field shows, and which one it is. A press can come before the last key's render
+  // reaches the page, whose buttons then still hold the render before it: Next and the review
+  // read this.
+  const onPage = useRef({ name: '', nameField: 0 });
   // Keep is the default, so configuring a space again never changes its reload preference unasked.
   const [reloadAfterSave, setReloadAfterSave] = useState<ReloadChoice>('keep');
   const [plans, setPlans] = useState<Reviewed[]>([]);
@@ -188,18 +194,19 @@ export function ConfigurationDialog({
   // The admin page selects spaces of one kind. Team-managed spaces each use one of their own work
   // types; the global prompt type and screens are for company-managed spaces.
   const team = projects.length > 0 && projects.every((p) => p.teamManaged);
-  const inputOf = (m: string) =>
+  const inputOf = (m: string, named: string) =>
     m === 'unlink'
       ? { unlink: true }
       : team
         ? { reloadAfterSave }
-        : { ...(m === 'existing' ? { type } : { name }), reloadAfterSave };
-  const input = inputOf(mode);
+        : { ...(m === 'existing' ? { type } : { name: named }), reloadAfterSave };
+  // Apply sends the name its own render shows in the review.
+  const input = inputOf(mode, name);
   /** The input one space is reviewed with; `m` is a mode chosen in the same click. */
   const inputFor = (id: string, m = mode) =>
     m !== 'unlink' && team
       ? { ...(promptChoice[id] ? { type: promptChoice[id] } : {}), reloadAfterSave }
-      : inputOf(m);
+      : inputOf(m, onPage.current.name);
   const missingPrompt = mode !== 'unlink' && team && ids.some((id) => !promptChoice[id]);
   // Spaces without a chosen type outside the page of five shown.
   const typeElsewhere = missingPrompt
@@ -426,6 +433,8 @@ export function ConfigurationDialog({
    * first), that were blocked or that couldn't be reviewed, and keeps the rest.
    */
   const goTo = (next: number, m = mode, key = 'primary') => {
+    // The field was emptied after this Next was rendered. The review explains an empty name itself.
+    if (next === 2 && m === 'create' && !onPage.current.name.trim()) return;
     setBack((b) => ({ ...b, to: 0 }));
     void run(async () => {
       // A mode changed in the same click has not dropped the earlier review yet.
@@ -687,6 +696,7 @@ export function ConfigurationDialog({
                     onChange={(o) => {
                       if (o && !Array.isArray(o)) {
                         setMode(o.value);
+                        if (o.value === 'create') setNameField(++onPage.current.nameField);
                         clearReview();
                       }
                     }}
@@ -715,11 +725,19 @@ export function ConfigurationDialog({
                   ) : mode === 'create' ? (
                     <>
                       <Label labelFor="configuration-name">New type name</Label>
+                      {/* No `value`: UI Kit puts a field with one back to its last rendered text after
+                          each key, until the next render crosses the bridge, so a key pressed
+                          meanwhile would lose letters. `defaultValue` is what a new field starts
+                          with. */}
                       <Textfield
+                        key={nameField}
                         id="configuration-name"
-                        value={name}
+                        defaultValue={name}
                         isDisabled={busy || !catalog.typesAvailable}
                         onChange={(e) => {
+                          // A key in a field since replaced isn't shown.
+                          if (nameField !== onPage.current.nameField) return;
+                          onPage.current.name = e.target.value;
                           setName(e.target.value);
                           clearReview();
                         }}

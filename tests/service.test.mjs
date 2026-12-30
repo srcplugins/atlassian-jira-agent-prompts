@@ -768,8 +768,8 @@ test('Sync writes the saved prompts whatever the client last saw', async () => {
   );
 });
 test('a field value written outside the app is replaced by the saved selection on Sync and by the chosen one on Save', async () => {
-  // Jira's own field editors (bulk edit, the list view, REST) write the field without the app
-  // (agent-prompts#ee9j): the field then holds keys the app never saved, and the section is stale.
+  // Jira's own field editors (bulk edit, the list view, REST) write the field without the app:
+  // the field then holds keys the app never saved, and the section is stale.
   const f = fixture();
   await f.service.save(c, { ...(await f.service.load(c)), ids: ['20'] });
   const linked = structuredClone(f.target.fields.description);

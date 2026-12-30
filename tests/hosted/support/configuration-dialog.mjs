@@ -1,4 +1,5 @@
 import { expect } from './expect.mjs';
+import { literal } from './pattern.mjs';
 import { observeAction } from '@srcplugins/atlassian-forge-test-framework/jira';
 
 // A preview with work types reads every screen scheme on the site, which takes several seconds;
@@ -53,7 +54,9 @@ export async function reviewConfiguration(page, target, unlink = false) {
  * last chosen one. Either clears that space's review, so Review changes previews it again.
  */
 export async function chooseScreenTypes(page, key, name) {
-  await page.getByRole('combobox', { name: new RegExp(`^Work types for ${key} — `) }).click();
+  await page
+    .getByRole('combobox', { name: new RegExp(`^Work types for ${literal(key)} — `) })
+    .click();
   if (name) await page.getByRole('option', { name, exact: true }).click();
   else await page.keyboard.press('Backspace');
   // Escape would close the modal once the menu has closed; clicking the heading only blurs the picker.

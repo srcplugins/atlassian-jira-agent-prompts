@@ -4,7 +4,7 @@ import { finished } from '../src/batch-status.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { batchFixture } from './batch-fixture.mjs';
-import { bridgeClient, hookHost, load, standIns, view } from './support/ui-harness.mjs';
+import { bridgeClient, hookHost, hostField, load, standIns, view } from './support/ui-harness.mjs';
 /** `inventory` is what the health view passes: every space it loaded, by default all of them. */
 function ui(
   f,
@@ -1287,6 +1287,155 @@ test('editing the new type’s name does not read the spaces again', async () =>
   await v.click('Review changes');
   assert.equal(count('configuration-preview'), 3);
   assert.match(v.text(), /Prompt/);
+});
+/** The new type's names sent with calls of `name`, in order. */
+const sentNames = (v, name) =>
+  v.payloads.filter((call) => call.name === name).map((call) => call.payload.name);
+test('a new type’s name typed faster than the dialog renders is shown, reviewed and created whole', async () => {
+  const f = batchFixture();
+  const v = ui(f);
+  await v.mount();
+  const field = hostField(v, 'configuration-name');
+  v.change('Select', 'configuration-mode', { value: 'create' });
+  // The app offers no name of its own.
+  assert.equal(field.shown(), '');
+  assert.equal(v.disabled('Next'), true);
+  field.type('Team promp');
+  assert.equal(field.shown(), 'Team promp');
+  // A step that stays where it is, and another mode and back, leave the text as typed.
+  f.optionsFailure = new Set(['2']);
+  await v.click('Next');
+  assert.equal(field.shown(), 'Team promp');
+  v.change('Select', 'configuration-mode', { value: 'existing' });
+  assert.equal(field.shown(), null);
+  v.change('Select', 'configuration-mode', { value: 'create' });
+  assert.equal(field.shown(), 'Team promp');
+  field.type('t');
+  await v.click('Next');
+  await v.click('Review changes');
+  assert.match(v.text(), /^Team prompt \(new\)$/m);
+  assert.equal(field.shown(), null);
+  // Back to the field, which can be typed in again.
+  await v.click('Back');
+  await v.click('Back');
+  assert.equal(field.shown(), 'Team prompt');
+  field.type('s 2027');
+  assert.equal(field.shown(), 'Team prompts 2027');
+  await v.click('Next');
+  await v.click('Review changes');
+  assert.match(v.text(), /^Team prompts 2027 \(new\)$/m);
+  assert.deepEqual(sentNames(v, 'configuration-preview').slice(-3), [
+    'Team prompts 2027',
+    'Team prompts 2027',
+    'Team prompts 2027',
+  ]);
+  assert.deepEqual(f.writes, []);
+  await v.click('Apply changes');
+  assert.deepEqual(sentNames(v, 'configuration-start'), ['Team prompts 2027']);
+  assert.equal(f.state().data.status, 'complete');
+  assert.match(v.text(), /Created work type: Team prompts 2027\./);
+  assert.deepEqual(
+    f.types.map((t) => t.name),
+    ['Checklist', 'Team prompts 2027'],
+  );
+});
+test('Next and Review pressed before the last key is rendered use the name the field shows', async () => {
+  const f = batchFixture();
+  const v = ui(f);
+  await v.mount();
+  v.change('Select', 'configuration-mode', { value: 'create' });
+  const field = () => v.nodes('Textfield')[0].props.onChange;
+  const type = (value) => field()({ target: { value } });
+  type('Promp');
+  v.render();
+  // What the page still holds: the button and field rendered before the last keys.
+  const next = v.button('Next').props.onClick;
+  const late = field();
+  type('');
+  next();
+  await v.settle();
+  // Nothing to create: the dialog stays on the field.
+  assert.equal(v.button('Review changes'), undefined);
+  assert.equal(v.calls.includes('configuration-options'), false);
+  type('Prompt');
+  next();
+  await v.settle();
+  const review = v.button('Review changes').props.onClick;
+  // A key that was still on its way when the next step opened.
+  late({ target: { value: 'Prompts' } });
+  review();
+  await v.settle();
+  assert.deepEqual(sentNames(v, 'configuration-preview'), ['Prompts', 'Prompts', 'Prompts']);
+  assert.match(v.text(), /^Prompts \(new\)$/m);
+  await v.click('Apply changes');
+  assert.deepEqual(sentNames(v, 'configuration-start'), ['Prompts']);
+  assert.equal(f.types.at(-1).name, 'Prompts');
+});
+test('a name emptied while the next step opens is explained by the review', async () => {
+  const v = ui(batchFixture());
+  await v.mount();
+  v.change('Select', 'configuration-mode', { value: 'create' });
+  v.change('Textfield', 'configuration-name', { target: { value: 'P' } });
+  const late = v.nodes('Textfield')[0].props.onChange;
+  v.button('Next').props.onClick();
+  late({ target: { value: '' } });
+  await v.settle();
+  await v.click('Review changes');
+  assert.match(v.text(), /Choose a work type name of 1–60 characters\./);
+  assert.equal(v.button('Apply changes')?.props.isDisabled ?? true, true);
+});
+test('a key pressed in a name field the dialog has since replaced is not taken for its text', async () => {
+  const f = batchFixture();
+  const v = ui(f);
+  await v.mount();
+  v.change('Select', 'configuration-mode', { value: 'create' });
+  const field = hostField(v, 'configuration-name');
+  field.type('Prompt');
+  const replaced = v.nodes('Textfield')[0].props.onChange;
+  v.change('Select', 'configuration-mode', { value: 'existing' });
+  v.change('Select', 'configuration-mode', { value: 'create' });
+  assert.equal(field.shown(), 'Prompt');
+  replaced({ target: { value: 'Prompts' } });
+  v.render();
+  assert.equal(field.shown(), 'Prompt');
+  // The same choice again, with a key typed before the new field reaches the page.
+  v.change('Select', 'configuration-mode', { value: 'create' });
+  field.type('s');
+  assert.equal(field.shown(), 'Prompt');
+  await v.click('Next');
+  await v.click('Review changes');
+  await v.click('Apply changes');
+  assert.deepEqual(sentNames(v, 'configuration-start'), ['Prompt']);
+});
+test('a name refused at review, or whose save got no answer, is still in the field to correct', async () => {
+  const f = batchFixture();
+  const v = ui(f);
+  await v.mount();
+  v.change('Select', 'configuration-mode', { value: 'create' });
+  const field = hostField(v, 'configuration-name');
+  // The field doesn't cut a name past Jira's 60 characters; the review refuses it.
+  field.type('x'.repeat(61));
+  assert.equal(field.shown(), 'x'.repeat(61));
+  await v.click('Next');
+  await v.click('Review changes');
+  assert.match(v.text(), /Choose a work type name of 1–60 characters\./);
+  await v.click('Back');
+  await v.click('Back');
+  assert.equal(field.shown(), 'x'.repeat(61));
+  field.clear();
+  field.type('Prompt');
+  await v.click('Next');
+  await v.click('Review changes');
+  // The save is refused before a run is recorded, so checking progress returns to the field.
+  const start = f.batch.start;
+  f.batch.start = async () => {
+    throw Error('Response lost');
+  };
+  await v.click('Apply changes');
+  await v.click('Check saved progress');
+  f.batch.start = start;
+  assert.equal(field.shown(), 'Prompt');
+  assert.deepEqual(f.writes, []);
 });
 test('a space whose work types could not be read keeps the dialog on the first step; Next reads only that space', async () => {
   const f = batchFixture();

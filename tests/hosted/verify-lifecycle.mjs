@@ -28,6 +28,7 @@ import { snapshotJourney, editor, openField, resumeSavedJourney } from './suppor
 import { agentPromptsFixture } from './support/fixture.mjs';
 import { fieldReadView } from './support/field.mjs';
 import { reviewConfiguration } from './support/configuration-dialog.mjs';
+import { literal } from './support/pattern.mjs';
 
 const options = lifecycleOptions(
   process.argv.slice(2),
@@ -307,7 +308,7 @@ try {
       await combo.fill(backup.sourceKey);
       await combo.press('ArrowDown');
       await editor(page)
-        .getByText(new RegExp(`^${backup.sourceKey} —`))
+        .getByText(new RegExp(`^${literal(backup.sourceKey)} —`))
         .click();
       // Since 1.0.3 Save rewrites the Agent Prompts section from the linked prompts, so the copy
       // that survived reinstall is replaced by the same section rather than refused.

@@ -12,6 +12,8 @@ import {
 import { expect } from './support/expect.mjs';
 import { teamManagedFixture } from './support/fixture.mjs';
 import { agentPromptsField } from './support/field.mjs';
+import { literal } from './support/pattern.mjs';
+import { modals } from './support/dialog.mjs';
 
 // Creates once, or verifies, the marked team-managed space the team-managed journey uses, then
 // does a space administrator's manual setup in it through Jira's own pages, as the website
@@ -66,6 +68,23 @@ try {
     `Space ownership mismatch ${key}`,
   );
   const old = existsSync(journal) ? JSON.parse(readFileSync(journal, 'utf8')) : {};
+  // Fixture runs delete their work items, so the API account needs the space's Administrator role,
+  // as `forge-test prepare` gives it in company-managed spaces. A space created by an earlier API
+  // account has only that account in the role.
+  const roles = await api(`/project/${project.id}/role`);
+  const roleId = roles.Administrator?.match(/\/role\/(\d+)$/)?.[1];
+  assert.ok(roleId, 'Expected team-managed Administrator role missing');
+  const inRole = async () =>
+    (await api(`/project/${project.id}/role/${roleId}`)).actors.some(
+      (a) => a.actorUser?.accountId === user.accountId,
+    );
+  if (!(await inRole())) {
+    if (old.roleAttempt) throw Error('Unresolved space-role assignment; inspect before retry');
+    save({ ...old, key, id: project.id, status: 'verified', roleAttempt: true });
+    await api(`/project/${project.id}/role/${roleId}`, 'POST', { user: [user.accountId] });
+    assert.ok(await inRole(), 'Team-managed Administrator assignment unverified');
+  }
+  delete old.roleAttempt;
   save({ ...old, key, id: project.id, status: 'verified' });
 
   const field = (await agentPromptsField(api)).id;
@@ -116,7 +135,10 @@ try {
     await expect(fields.getByRole('row').nth(1)).toBeVisible();
     if (!(await fields.getByRole('row', { name: /^Agent Prompts / }).count())) {
       await page.getByRole('button', { name: 'Add field' }).click();
-      const panel = page.getByRole('complementary');
+      // Jira has shown the panel as a complementary landmark and as a named region.
+      const panel = page
+        .getByRole('region', { name: 'Add fields', exact: true })
+        .or(page.getByRole('complementary'));
       await panel.getByRole('textbox', { name: 'Search fields' }).fill('Agent Prompts');
       await panel.getByRole('checkbox', { name: /^Agent Prompts field Agent Prompts/ }).check();
       await page.getByRole('button', { name: /^Add 1 field$/ }).click();
@@ -175,31 +197,43 @@ try {
     await page.goto(`${settings}/issuetypes/${prompt.id}/workflow`);
     await page.getByRole('button', { name: 'Add status' }).waitFor();
     const text = page.getByRole('radio', { name: 'Text' });
-    if (!(await text.isChecked())) await text.check({ force: true });
-    const editor = page.getByRole('dialog').first();
+    // The toggle is a button with the radio role; Jira sets aria-checked a moment after the
+    // click, so check() reports no change. Click, then wait for the state.
+    if (!(await text.isChecked())) await text.click({ force: true });
+    await expect(text).toBeChecked();
+    const editor = modals(page).first();
     // Replacing keeps the replaced status's transitions, including "any status" ones, so a
     // prompt can move between the two either way. Jira keeps the category of the workflow's
     // only Done status, so Prompt retired is in the Done category.
+    // The text view lists each status's transitions beside it, and a transition can share a
+    // status's name: a status is its row's first button, in the row Jira names "Collapse <status> …".
+    const statusIn = (name) =>
+      editor
+        .getByRole('row', { name: new RegExp(`^Collapse ${literal(name)} `) })
+        .getByRole('button', { name, exact: true })
+        .first();
     const replaceWith = async (from, to) => {
-      await editor.getByText(from, { exact: true }).first().click();
+      await statusIn(from).click();
       await page.getByRole('button', { name: 'Replace' }).click();
       const replace = page.getByRole('dialog', { name: 'Replace status' });
       await replace.getByRole('combobox', { name: 'Change to status' }).fill(to);
       // A new space has neither status yet: Jira offers to create it, then adds a Status
       // category field to the dialog. Wait for the menu to close before replacing.
       await page
-        .getByRole('option', { name: new RegExp(`^(Create '${to}' status|${to})$`) })
+        .getByRole('option', {
+          name: new RegExp(`^(Create '${literal(to)}' status|${literal(to)})$`),
+        })
         .click();
       await expect(page.getByRole('listbox')).toHaveCount(0);
       await replace.getByRole('button', { name: 'Replace status' }).click();
-      await expect(editor.getByText(to, { exact: true }).first()).toBeVisible();
+      await expect(statusIn(to)).toBeVisible();
     };
     if (current.includes('To Do')) await replaceWith('To Do', 'Prompt available');
     await replaceWith('Done', 'Prompt retired');
     for (const status of ['In Progress', 'In Review'].filter((name) => current.includes(name))) {
-      await editor.getByText(status, { exact: true }).first().click();
+      await statusIn(status).click();
       await page.getByRole('button', { name: 'Remove' }).click();
-      await expect(editor.getByText(status, { exact: true })).toHaveCount(0);
+      await expect(statusIn(status)).toHaveCount(0);
     }
     await page.getByRole('button', { name: 'Update workflow' }).click();
     // The template workflow is shared by every work type: Jira asks which ones the change is for.
@@ -210,7 +244,7 @@ try {
     await expect(copy.or(move)).toBeVisible();
     if (await copy.isVisible()) {
       for (const other of (await types()).filter((t) => t.id !== prompt.id)) {
-        const remove = copy.getByRole('button', { name: `${other.name}, remove` });
+        const remove = copy.getByRole('button', { name: `${other.name}, remove`, exact: true });
         if (await remove.count()) await remove.click();
       }
       await copy.getByRole('button', { name: 'Next' }).click();

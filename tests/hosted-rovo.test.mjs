@@ -123,6 +123,32 @@ test('Rovo runner journals one ordinary source in the current type and cleans af
   assert.equal(f.captures.length, 5);
 });
 
+test('the runner waits for the space-wide search to list new fixtures, and fails if it never does', async () => {
+  const indexed = { timeout: 200, interval: 1 };
+  // The first listing is the baseline; the next two still lack the new fixtures.
+  const lagging = (f, lag) => {
+    let calls = 0;
+    return async () => {
+      const issues = await f.input.inventory();
+      return ++calls === 1 || calls > lag + 1
+        ? issues
+        : issues.filter((issue) => issue.id === f.baseline.id);
+    };
+  };
+  const late = fixture();
+  await runRovoJourney({ ...late.input, inventory: lagging(late, 2), indexed });
+  assert.equal(late.owned.run.state.testStatus, 'passed');
+  assert.equal(late.owned.run.state.status, 'clean');
+
+  const never = fixture();
+  await assert.rejects(
+    runRovoJourney({ ...never.input, inventory: lagging(never, Infinity), indexed }),
+    assert.AssertionError,
+  );
+  assert.deepEqual(never.calls, ['create', 'create', 'delete', 'delete']);
+  assert.equal(never.owned.run.state.testStatus, 'failed');
+});
+
 test('missing consent/setup, missing space setup and wrong space fail before fixture creation', async () => {
   for (const setup of [
     async () => {

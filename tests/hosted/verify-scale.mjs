@@ -17,6 +17,7 @@ import { activeTarget } from '@srcplugins/atlassian-forge-test-framework/core';
 import { agentPromptsFixture } from './support/fixture.mjs';
 import { agentPromptsField, fieldReadView } from './support/field.mjs';
 import { saveAndReload } from './support/snapshots.mjs';
+import { literal } from './support/pattern.mjs';
 const host = activeTarget();
 
 if (process.env.NATIVE_SCALE_TESTS !== '1') throw Error('Explicit NATIVE_SCALE_TESTS=1 required');
@@ -283,7 +284,7 @@ try {
         assert.equal(loaded.ids.length, currentKeys.length);
         for (const key of currentKeys) {
           await frame(page)
-            .getByRole('button', { name: new RegExp(`remove ${key} —`) })
+            .getByRole('button', { name: new RegExp(`remove ${literal(key)} —`) })
             .click();
         }
         await expect(frame(page).getByText(/^0\/5 selected/)).toBeVisible();

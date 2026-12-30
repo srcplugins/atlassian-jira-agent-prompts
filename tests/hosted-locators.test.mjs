@@ -49,6 +49,7 @@ const notAppText = new Map([
   ],
   ["'Field Tab'", 'screen tab the setup runner creates in Jira'],
   ['/^Team-managed \\(\\d+\\)$/', 'space kind tab; the count is computed'],
+  ['/^Select (?!all )/', 'space row checkbox; the space key is a template literal'],
   ["'Task'", 'layout column; Jira names the work type'],
   ['/^Show (company|team)-managed$/', 'search hint button; the kind name is computed'],
   ['/^Configure 1 team-managed space$/', 'dialog title; the count is computed'],
@@ -62,6 +63,8 @@ const notAppText = new Map([
   ['/expand content/i', "the expand toggle in Jira's Description editor"],
   ["'Switch to sidebar'", "the button on Jira's work item modal over a board"],
   ["'Jira work item'", "the heading of Jira's work item side panel on a board"],
+  ["'Switch view'", 'the view menu on the newer work item modal over a board'],
+  ["'Sidebar'", "that menu's choice that moves the work item to the board's side panel"],
 ]);
 const locator =
   /(?:getByText|\bline|getByLabel|getByPlaceholder|toContainText|toHaveText|hasText:|name:)\s*\(?\s*('(?:[^'\\]|\\.)*'|\/(?:[^/\\\n]|\\.)+\/[a-z]*)/g;

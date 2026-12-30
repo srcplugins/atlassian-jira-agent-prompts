@@ -66,6 +66,6 @@ For questions, bug reports, or feature requests, email **support@srcplugins.com*
 
 ## License
 
-Licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md).
+Licensed under the [Apache License 2.0](LICENSE.md).
 
 Third-party components and licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

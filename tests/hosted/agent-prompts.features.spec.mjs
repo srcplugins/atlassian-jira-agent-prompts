@@ -23,12 +23,15 @@ import {
 import { agentPromptsFixture, teamManagedFixture } from './support/fixture.mjs';
 import { agentPromptsField, fieldReadView } from './support/field.mjs';
 import { spaceBoard } from './support/board.mjs';
+import { modals } from './support/dialog.mjs';
+import { literal } from './support/pattern.mjs';
 import {
   expectSpaceSettingsRefused,
   spaceSettings,
   withReloadPreference,
 } from './support/space-settings.mjs';
-import { reviewConfiguration } from './support/configuration-dialog.mjs';
+import { nextStep, reviewConfiguration, reviewStep } from './support/configuration-dialog.mjs';
+import { typeFast } from './support/type-fast.mjs';
 import {
   checkSpace,
   configureOwnType,
@@ -132,7 +135,7 @@ test('AP-02 selected space health and cancelled modal preserve Jira', async ({ p
   const health = await configuration(page, owned);
   expect(health.checks.every((c) => c.ok)).toBe(true);
   await details(page, owned.project.key);
-  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(modals(page)).toBeVisible();
   await expect(
     page.getByRole('heading', { name: 'Jira configuration', exact: true }),
   ).toBeVisible();
@@ -172,7 +175,7 @@ test('AP-11 details modal keeps focus, contrast and layout in dark theme and nar
   const t = installation('agent-prompts');
   const issue = await owned.issue('Details appearance baseline');
   const before = await owned.api(`/issue/${issue.id}?fields=description,issuetype`);
-  const dialog = page.getByRole('dialog');
+  const dialog = modals(page);
   const viewDetails = page
     .getByRole('row')
     .filter({
@@ -325,6 +328,68 @@ test('AP-05 unified global configuration checks selected spaces and selects acro
   expect(after.description).toEqual(before.description);
 });
 
+test('AP-21 a space search and a new type’s name typed fast on a slow page are used whole', async ({
+  page,
+  owned,
+}) => {
+  const t = installation('agent-prompts');
+  // The names sent with each review, and any call that would start or continue a configuration.
+  const reviewed = [];
+  const applied = [];
+  page.on('request', (request) => {
+    let call;
+    try {
+      const input = request.postDataJSON()?.variables?.input;
+      if (input?.extensionId?.includes(t.appId)) call = input.payload?.call;
+    } catch {
+      return; // Not the app's traffic.
+    }
+    if (call?.functionKey === 'configuration-preview') reviewed.push(call.payload.name);
+    if (/^configuration-(start|advance)$/.test(call?.functionKey)) applied.push(call.functionKey);
+  });
+  const inventory = await globalConfiguration(page, t);
+  const search = page.getByRole('textbox', { name: 'Find a space', exact: true });
+  await expect(search).toBeEnabled({ timeout: 60000 });
+  await typeFast(page, search, owned.project.name);
+  // The rows are the company-managed spaces the inventory names so, ten to a page.
+  const wanted = owned.project.name.toLowerCase();
+  const matches = inventory.projects.filter(
+    (p) => !p.teamManaged && `${p.key} ${p.name}`.toLowerCase().includes(wanted),
+  );
+  const rows = page.getByRole('checkbox', { name: /^Select (?!all )/ });
+  await expect(rows).toHaveCount(Math.min(matches.length, 10));
+  await page.getByRole('checkbox', { name: `Select ${owned.project.key}`, exact: true }).click();
+  await page.getByRole('button', { name: 'Configure selected', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Prompt work type', exact: true }).click();
+  await page.getByRole('option', { name: 'Create a new type', exact: true }).click();
+  const field = page.getByRole('textbox', { name: 'New type name', exact: true });
+  await expect(field).toHaveValue('');
+  const first = 'Acceptance typed name';
+  await typeFast(page, field, first);
+  // Next, and Back to the field, keep the name.
+  await nextStep(page);
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(field).toHaveValue(first);
+  // Next with no pause after the last key.
+  const name = 'Acceptance name typed and sent';
+  await typeFast(page, field, name, () =>
+    page.getByRole('button', { name: 'Next', exact: true }).click(),
+  );
+  await expect(
+    page.getByRole('heading', { name: 'Add Agent Prompts to screens', exact: true }),
+  ).toBeVisible({ timeout: 60000 });
+  await reviewStep(page);
+  await expect(page.getByText(`${name} (new)`, { exact: true })).toBeVisible();
+  expect(new Set(reviewed)).toEqual(new Set([name]));
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(search).toBeEnabled({ timeout: 60000 });
+  await expect(search).toHaveValue(owned.project.name);
+  // Reviewed only: nothing was applied, and Jira has neither work type.
+  expect(applied).toEqual([]);
+  const types = (await owned.api('/issuetype')).map((type) => type.name);
+  expect(types.filter((type) => [first, name].includes(type))).toEqual([]);
+});
+
 test('AP-06 empty prompt save preserves unsaved selection during read-only recovery', async ({
   page,
   owned,
@@ -350,7 +415,7 @@ test('AP-06 empty prompt save preserves unsaved selection during read-only recov
   const before = (await owned.api(`/issue/${target.id}?fields=description,${field.id}`)).fields;
   await expect(async () => {
     const found = await owned.api('/search/jql', 'POST', {
-      jql: `project = ${owned.project.id} AND issuetype = ${sourceIssue.fields.issuetype.id} ORDER BY key ASC`,
+      jql: `project = ${owned.project.id} AND issuetype = ${sourceIssue.fields.issuetype.id} ORDER BY created DESC, key DESC`,
       maxResults: 100,
       fields: ['summary'],
     });
@@ -429,7 +494,7 @@ test('AP-10 an Agent Prompts section deleted in Jira is written again by Sync, a
   const field = await agentPromptsField(owned.api);
   await expect(async () => {
     const found = await owned.api('/search/jql', 'POST', {
-      jql: `project = ${owned.project.id} AND issuetype = ${sourceIssue.fields.issuetype.id} ORDER BY key ASC`,
+      jql: `project = ${owned.project.id} AND issuetype = ${sourceIssue.fields.issuetype.id} ORDER BY created DESC, key DESC`,
       maxResults: 100,
       fields: ['summary'],
     });
@@ -506,7 +571,7 @@ test('AP-10 an Agent Prompts section deleted in Jira is written again by Sync, a
   // Removing the prompt then removes the section and clears the field, keeping the user's text.
   if (reopened.refreshAfterSave) await open();
   await editor(page)
-    .getByRole('button', { name: new RegExp(`remove.*${source.expected.summary}`, 'i') })
+    .getByRole('button', { name: new RegExp(`remove.*${literal(source.expected.summary)}`, 'i') })
     .click();
   target.expected.descriptionVariants.push(afterEdit.description);
   owned.run.persist();
@@ -540,7 +605,7 @@ test("AP-16 an Agent Prompts section copied from another work item is replaced b
   const field = await agentPromptsField(owned.api);
   await expect(async () => {
     const found = await owned.api('/search/jql', 'POST', {
-      jql: `project = ${owned.project.id} AND issuetype = ${sourceIssue.fields.issuetype.id} ORDER BY key ASC`,
+      jql: `project = ${owned.project.id} AND issuetype = ${sourceIssue.fields.issuetype.id} ORDER BY created DESC, key DESC`,
       maxResults: 100,
       fields: ['summary'],
     });
@@ -550,7 +615,7 @@ test("AP-16 an Agent Prompts section copied from another work item is replaced b
   const original = targetIssue.fields.description;
   const name = `${sourceIssue.key}: ${source.expected.summary}`;
   const heading = { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: name }] };
-  // The section another work item's save left in a copied description (agent-prompts#g457).
+  // The section another work item's save left in a copied description.
   const leftover = {
     type: 'expand',
     attrs: { localId: `agent-prompts-${source.id}`, title: 'Agent Prompts' },
@@ -614,7 +679,7 @@ test("AP-16 an Agent Prompts section copied from another work item is replaced b
     await openField(page, fieldReadView(page, field.id));
   }
   await editor(page)
-    .getByRole('button', { name: new RegExp(`remove.*${source.expected.summary}`, 'i') })
+    .getByRole('button', { name: new RegExp(`remove.*${literal(source.expected.summary)}`, 'i') })
     .click();
   target.expected.descriptionVariants.push(original);
   owned.run.persist();
@@ -659,7 +724,7 @@ test("AP-17 a section edited, retitled, duplicated or deleted in Jira is rewritt
   const field = await agentPromptsField(owned.api);
   await expect(async () => {
     const found = await owned.api('/search/jql', 'POST', {
-      jql: `project = ${owned.project.id} AND issuetype = ${sourceIssue.fields.issuetype.id} ORDER BY key ASC`,
+      jql: `project = ${owned.project.id} AND issuetype = ${sourceIssue.fields.issuetype.id} ORDER BY created DESC, key DESC`,
       maxResults: 100,
       fields: ['summary'],
     });
@@ -850,7 +915,7 @@ test("AP-17 a section edited, retitled, duplicated or deleted in Jira is rewritt
   // Removing the prompt removes the section and clears the field.
   await open();
   await editor(page)
-    .getByRole('button', { name: new RegExp(`remove.*${source.expected.summary}`, 'i') })
+    .getByRole('button', { name: new RegExp(`remove.*${literal(source.expected.summary)}`, 'i') })
     .click();
   target.expected.descriptionVariants.push(deleted);
   target.expected.customField = { id: field.id, value: [] };
@@ -883,16 +948,20 @@ function withPrompt(target, key, source) {
   };
 }
 
-/** Waits until Jira's search finds a prompt, as the field's picker searches for it. */
+/**
+ * Waits until Jira's search finds a prompt, as the field's picker searches for it. The search names
+ * the prompt so no page limit can leave it out; in CI the index has taken over 30 s to list one.
+ */
 async function searchable(owned, type, id) {
+  if (!/^[1-9]\d*$/.test(String(id))) throw Error('Invalid work item ID');
   await expect(async () => {
     const found = await owned.api('/search/jql', 'POST', {
-      jql: `project = ${owned.project.id} AND issuetype = ${type}`,
+      jql: `project = ${owned.project.id} AND issuetype = ${type} AND id = ${id}`,
       fields: ['summary'],
-      maxResults: 100,
+      maxResults: 1,
     });
     expect(found.issues.some((i) => i.id === id)).toBe(true);
-  }).toPass({ timeout: 30000, intervals: [1000, 3000] });
+  }).toPass({ timeout: 60000, intervals: [1000, 3000] });
 }
 
 test('AP-08 opt-in work item reload follows a confirmed save and restores the space preference', async ({
@@ -1032,31 +1101,43 @@ test('AP-18 board side panel: a prompt saved there reloads the board with the pa
     owned.run.persist();
     await searchable(owned, initial.state.data.type, source.id);
     // The board shows the new work item once Jira has indexed it; open it from its card.
-    // By key: another run's leftover card can have the same summary on the same board.
+    // By key: another run's leftover card can have the same summary on the same board. Jira's
+    // board lists each card as a list item holding its work item's link; cards have no element id.
     const card = page
-      .locator(`#card-${targetIssue.key}`)
+      .getByRole('listitem')
+      .filter({ has: page.locator(`a[href$="/browse/${targetIssue.key}"]`) })
       .getByText(targetIssue.fields.summary, { exact: true });
     await expect(async () => {
       await page.goto(board);
       await expect(card).toBeVisible({ timeout: 10000 });
     }).toPass({ timeout: 60000, intervals: [3000] });
-    // A board still settling can drop a click on a card (atlassian-forge-test-framework#vaf4: the
+    // A board still settling can drop a click on a card (the
     // URL stayed /boards/187), so click again until the work item opens.
-    const panel = new RegExp(`/boards/\\d+\\?(.*&)?selectedIssue=${targetIssue.key}(&|$)`);
+    const panel = new RegExp(`/boards/\\d+\\?(.*&)?selectedIssue=${literal(targetIssue.key)}(&|$)`);
     await expect(async () => {
       if (!panel.test(page.url())) await card.click({ timeout: 10000 });
       await expect(page).toHaveURL(panel, { timeout: 5000 });
     }).toPass({ timeout: 60000, intervals: [2000] });
-    // A card opens Jira's modal over the board; its Switch to sidebar shows the work item in the
-    // board's side panel instead. Jira keeps that choice until the page loads again.
+    // A card opens Jira's modal over the board; its Switch to sidebar (in Jira's newer work item
+    // view Switch view, then Sidebar) shows the work item in the board's side panel instead. Jira
+    // keeps that choice until the page loads again.
     const toSidebar = page.getByRole('button', { name: 'Switch to sidebar', exact: true });
-    const sidebar = page.getByText('Jira work item', { exact: true });
+    const switchView = modals(page).getByRole('button', { name: 'Switch view', exact: true });
+    // The side panel: "Jira work item" heads it, or in the newer view it is the region "Panel".
+    const sidebar = page
+      .getByText('Jira work item', { exact: true })
+      .or(page.getByRole('region', { name: 'Panel', exact: true }))
+      .first();
     async function inSidebar() {
-      await expect(toSidebar.or(sidebar)).toBeVisible({ timeout: 30000 });
-      const modal = await toSidebar.isVisible();
-      if (modal) await toSidebar.click();
+      await expect(toSidebar.or(switchView).or(sidebar).first()).toBeVisible({ timeout: 30000 });
+      const modal = (await toSidebar.isVisible()) || (await switchView.isVisible());
+      if (await toSidebar.isVisible()) await toSidebar.click();
+      else if (modal) {
+        await switchView.click();
+        await page.getByRole('menuitem', { name: 'Sidebar', exact: true }).click();
+      }
       await expect(sidebar).toBeVisible();
-      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(modals(page)).toHaveCount(0);
       return modal ? 'modal' : 'sidebar';
     }
     await inSidebar();
@@ -1228,7 +1309,7 @@ async function createWithoutField({ page, owned, theme, jiraRequest, testInfo })
     async fill(summary) {
       await page.getByRole('banner').getByRole('button', { name: 'Create', exact: true }).click();
       await expect(
-        dialog.getByRole('button', { name: new RegExp(`^Space: .*\\(${key}\\)$`) }),
+        dialog.getByRole('button', { name: new RegExp(`^Space: .*\\(${literal(key)}\\)$`) }),
       ).toBeVisible({ timeout: 30000 });
       const type = dialog.getByRole('button', { name: 'Type: Task', exact: true });
       if (!(await type.isVisible())) {
@@ -1279,7 +1360,7 @@ async function createWithoutField({ page, owned, theme, jiraRequest, testInfo })
 async function indexed(owned, typeId, ids) {
   await expect(async () => {
     const found = await owned.api('/search/jql', 'POST', {
-      jql: `project = ${owned.project.id} AND issuetype = ${typeId} ORDER BY key ASC`,
+      jql: `project = ${owned.project.id} AND issuetype = ${typeId} ORDER BY created DESC, key DESC`,
       maxResults: 100,
       fields: ['summary'],
     });
@@ -1462,7 +1543,7 @@ test('AP-20 Jira refuses a sixth key, an over-long prompt stops Save, and Save r
 
   // A prompt within the limits saves, replacing the values set outside the app.
   await editor(page)
-    .getByRole('button', { name: new RegExp(`remove ${longPrompt.key} —`, 'i') })
+    .getByRole('button', { name: new RegExp(`remove ${literal(longPrompt.key)} —`, 'i') })
     .click();
   await choose(page, shortPrompt);
   const saved = { ...original, content: [...original.content, ownSection(target.id, shortPrompt)] };
@@ -1519,7 +1600,7 @@ test.describe('team-managed space', () => {
     expect(health.layouts.filter((l) => l.present).map((l) => l.name)).toEqual(['Task']);
 
     await details(page, key);
-    const dialog = page.getByRole('dialog');
+    const dialog = modals(page);
     await expect(dialog.getByText('Agent Prompts on layouts', { exact: true })).toBeVisible();
     await expect(
       dialog.getByRole('link', { name: 'Work type settings', exact: true }),

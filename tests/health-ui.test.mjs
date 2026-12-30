@@ -4,7 +4,7 @@ import { finished } from '../src/batch-status.ts';
 import * as spaceStatus from '../src/space-status.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hookHost, load, standIns, view } from './support/ui-harness.mjs';
+import { hookHost, hostField, load, standIns, view } from './support/ui-harness.mjs';
 function fixture(
   failInventory = false,
   progress = null,
@@ -156,6 +156,31 @@ test('select all uses all filtered rows across pages, clears on search and sends
   f.check('Select all matching spaces', true);
   await f.click('Configure selected');
   assert.equal(f.nodes('ConfigurationDialog')[0].props.projects.length, 12);
+});
+test('a space search typed faster than the page renders is shown whole, and lists its matches', async () => {
+  const f = fixture(false, null, [], undefined, undefined, ['10', '11']);
+  await f.mount();
+  const field = hostField(f, 'project-search');
+  const listed = () => f.nodes('DynamicTable')[0].props.rows.map((row) => row.key);
+  assert.equal(field.shown(), '');
+  field.type('project 1');
+  assert.equal(field.shown(), 'project 1');
+  assert.deepEqual(listed(), ['1', '100', '12', '13', '14', '15', '16', '17', '18', '19']);
+  // A filter, the other kind's tab, a check and a closed dialog leave the text and its matches.
+  await f.click('Not checked (98)');
+  assert.equal(field.shown(), 'project 1');
+  await f.click('Show team-managed');
+  assert.equal(field.shown(), 'project 1');
+  assert.deepEqual(listed(), ['10', '11']);
+  field.type('1');
+  assert.equal(field.shown(), 'project 11');
+  assert.deepEqual(listed(), ['11']);
+  f.check('Select PR11', true);
+  await f.click('Configure selected');
+  f.nodes('ConfigurationDialog')[0].props.onClose(true);
+  await f.settle();
+  assert.equal(field.shown(), 'project 11');
+  assert.deepEqual(listed(), ['11']);
 });
 test('opening a space reuses scan data and returning preserves the filtered list', async () => {
   const f = fixture();

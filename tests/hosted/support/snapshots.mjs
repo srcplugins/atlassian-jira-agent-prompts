@@ -27,7 +27,7 @@ export function editor(page) {
 /**
  * Clicks a save that reloads the work item (the space's reload preference) and waits for that
  * reload. The field reloads only after its resolver answers, which Forge allows 25 s, so the
- * default 15 s wait failed a Sync that was still loading (agent-prompts#mcrb).
+ * default 15 s wait failed a Sync that was still loading.
  */
 export async function saveAndReload(page, click) {
   await Promise.all([
@@ -176,7 +176,7 @@ export async function snapshotJourney({
   const field = await agentPromptsField(owned.api);
   await expect(async () => {
     const found = await owned.api('/search/jql', 'POST', {
-      jql: `project = ${owned.project.id} AND issuetype = ${sourceIssue.fields.issuetype.id} ORDER BY key ASC`,
+      jql: `project = ${owned.project.id} AND issuetype = ${sourceIssue.fields.issuetype.id} ORDER BY created DESC, key DESC`,
       maxResults: 100,
       fields: ['summary'],
     });
@@ -323,7 +323,7 @@ export async function snapshotJourney({
       contentType: 'application/json',
     });
     // Jira's mobile editor also gives every node inside the section except text its own 12-hex
-    // `localId` when it saves (agent-prompts#netc); the desktop editor above doesn't, so write it.
+    // `localId` when it saves; the desktop editor above doesn't, so write it.
     const stamped = structuredClone(saved);
     const ownSection = stamped.content.find(
       (n) => n.type === 'expand' && n.attrs?.localId === `agent-prompts-${target.id}`,
